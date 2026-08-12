@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     SLOT_DURATION_MINUTES: int = 30
     SCREENSHOTS_DIR: str = "screenshots"
     PAYMENTS_CHANNEL_ID: int
+    GOOGLE_MAPS_URL: str = ""
+    WEB_APP_BASE_URL: str = ""
+    SHOP_LATITUDE: str = "9.0323625"
+    SHOP_LONGITUDE: str = "38.7606094"
     
     @property
     def closed_days_list(self) -> list:

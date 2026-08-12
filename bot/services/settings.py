@@ -15,6 +15,8 @@ async def refresh_cache():
     _cache = {
         "SHOP_NAME": settings.SHOP_NAME,
         "SHOP_ADDRESS": settings.SHOP_ADDRESS,
+        "GOOGLE_MAPS_URL": settings.GOOGLE_MAPS_URL,
+        "WEB_APP_BASE_URL": settings.WEB_APP_BASE_URL,
         "SHOP_PHONE": settings.SHOP_PHONE,
         "DEPOSIT_AMOUNT": str(settings.DEPOSIT_AMOUNT),
         "CBE_ACCOUNT": settings.CBE_ACCOUNT,

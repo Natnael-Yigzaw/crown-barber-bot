@@ -1,5 +1,5 @@
 services:
-  - type: worker
+  - type: web
     name: crown-barber-bot
     env: python
     region: frankfurt
@@ -23,6 +23,14 @@ services:
       - key: SHOP_NAME
         sync: false
       - key: SHOP_ADDRESS
+        sync: false
+      - key: GOOGLE_MAPS_URL
+        sync: false
+      - key: WEB_APP_BASE_URL
+        sync: false
+      - key: SHOP_LATITUDE
+        sync: false
+      - key: SHOP_LONGITUDE
         sync: false
       - key: SHOP_PHONE
         sync: false

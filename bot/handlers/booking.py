@@ -27,6 +27,7 @@ from bot.utils.messages import (
 router = Router()
 logger = logging.getLogger(__name__)
 LANG_AMHARIC = "am"
+SAME_DAY_MINIMUM_LEAD_TIME = timedelta(hours=2)
 
 
 def parse_time(value: str) -> datetime.time:
@@ -80,6 +81,20 @@ def build_available_slots(
             available.append(slot)
 
     return available
+
+
+def filter_same_day_slots(
+    selected_date: date,
+    slots: list[str],
+    now: datetime | None = None,
+) -> list[str]:
+    current = now or datetime.now()
+    if selected_date != current.date():
+        return slots
+
+    minimum_start = current + SAME_DAY_MINIMUM_LEAD_TIME
+    minimum_time = minimum_start.time()
+    return [slot for slot in slots if parse_time(slot) >= minimum_time]
 
 
 async def get_booked_intervals(booking_date_str: str, exclude_booking_id: int | None = None,
@@ -294,9 +309,7 @@ async def select_date(callback: CallbackQuery, state: FSMContext):
         closing_time=closing,
     )
 
-    if selected == today:
-        now = datetime.now().strftime("%H:%M")
-        available_slots = [t for t in available_slots if t > now]
+    available_slots = filter_same_day_slots(selected, available_slots)
 
     builder = InlineKeyboardBuilder()
 
@@ -638,11 +651,8 @@ async def reschedule_select_date(callback: CallbackQuery, state: FSMContext):
         closing_time=closing,
     )
 
-    today = date.today()
     selected = date.fromisoformat(selected_date)
-    if selected == today:
-        now = datetime.now().strftime("%H:%M")
-        available_slots = [t for t in available_slots if t > now]
+    available_slots = filter_same_day_slots(selected, available_slots)
 
     builder = InlineKeyboardBuilder()
 
