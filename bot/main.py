@@ -70,7 +70,7 @@ def build_shop_map_page() -> str:
         latitude = 9.0323625
         longitude = 38.7606094
 
-    google_embed = f"https://www.google.com/maps/embed/v1/place?q={latitude},{longitude}&zoom=17"
+    osm_url = f"https://www.openstreetmap.org/export/embed.html?bbox={longitude-0.002},{latitude-0.002},{longitude+0.002},{latitude+0.002}&layer=mapnik&marker={latitude},{longitude}"
 
     return f"""<!doctype html>
 <html lang="en">
@@ -93,7 +93,7 @@ def build_shop_map_page() -> str:
 </head>
 <body>
   <div class="header"><h1>{shop_name}</h1><p>{shop_address}</p></div>
-  <div class="map-container"><iframe src="{google_embed}" allowfullscreen loading="lazy"></iframe></div>
+  <div class="map-container"><iframe src="{osm_url}" allowfullscreen loading="lazy"></iframe></div>
   <div class="footer"><a href="{escape(maps_url)}" target="_blank" rel="noopener">Open in Google Maps App</a></div>
   <script>try {{ window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); }} catch(e) {{}}</script>
 </body>
