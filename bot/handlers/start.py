@@ -143,9 +143,9 @@ async def process_name(message: Message, state: FSMContext):
     lang = data.get('language', LANG_ENGLISH)
 
     if lang == LANG_AMHARIC:
-        await message.answer("📱 ስልክ ቁጥርዎን ያስገቡ (0911223344):")
+        await message.answer("📱 ስልክ ቁጥርዎን ያስገቡ:")
     else:
-        await message.answer("📱 Please enter your phone number (0911223344):")
+        await message.answer("📱 Please enter your phone number:")
 
     await state.set_state(RegistrationStates.waiting_for_phone)
 

@@ -8,7 +8,7 @@ from bot.config import settings
 from bot.states.payment import PaymentStates
 from bot.keyboards.inline import main_menu_keyboard
 from bot.services.database import async_session
-from bot.services.payment_storage import save_screenshot_to_channel
+from bot.services.payment_storage import resolve_customer_name, save_screenshot_to_channel
 from bot.services.settings import get_int_setting, get_setting
 from bot.models.user import User
 from bot.models.booking import Booking
@@ -109,7 +109,8 @@ async def receive_screenshot(message: Message, state: FSMContext):
             bot=message.bot,
             file_id=file_id,
             booking_id=booking_id,
-            user_name=user_name
+            user_name=user_name,
+            user_id=user_id
         )
 
         async with async_session() as session:
@@ -141,13 +142,18 @@ async def receive_screenshot(message: Message, state: FSMContext):
 
         await message.answer(text, reply_markup=main_menu_keyboard(lang))
 
+        # Get registered name
+        async with async_session() as session:
+            user_result = await session.execute(select(User).where(User.user_id == user_id))
+            db_user = user_result.scalar_one_or_none()
+            registered_name = resolve_customer_name(user_name, db_user)
+
         await message.bot.send_message(
             chat_id=settings.ADMIN_USER_ID,
             text=(
-                f"Payment uploaded\n\n"
+                f"New Payment Uploaded\n\n"
                 f"Booking: #{booking_id}\n"
-                f"Customer: {user_name}\n"
-                f"Appointment: {booking.booking_date} at {booking_time_label(booking.booking_time)}\n"
+                f"Customer: {registered_name}\n"
                 f"Amount: {deposit} Birr\n\n"
                 f"View: {screenshot_link}\n\n"
                 f"Use /admin to verify"
