@@ -25,7 +25,6 @@ class Settings(BaseSettings):
     
     OPENING_TIME: str
     CLOSING_TIME: str
-    CLOSED_DAYS: str
     
     MAX_BOOKING_DAYS: int = 7
     SLOT_DURATION_MINUTES: int = 30
@@ -35,10 +34,6 @@ class Settings(BaseSettings):
     WEB_APP_BASE_URL: str = ""
     SHOP_LATITUDE: str = "9.0323625"
     SHOP_LONGITUDE: str = "38.7606094"
-    
-    @property
-    def closed_days_list(self) -> list:
-        return [int(d.strip()) for d in self.CLOSED_DAYS.split(',') if d.strip()]
     
     class Config:
         env_file = ".env"

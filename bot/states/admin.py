@@ -13,3 +13,4 @@ class AdminStates(StatesGroup):
     editing_settings = State()
     waiting_for_setting_key = State()
     waiting_for_setting_value = State()
+    waiting_for_closed_date = State()

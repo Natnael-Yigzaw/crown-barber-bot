@@ -1,9 +1,17 @@
-from datetime import time
+from datetime import date, time
 from typing import Optional
 from sqlalchemy import select
 from bot.services.database import async_session
+from bot.models.closed_date import ClosedDate
 from bot.models.working_hours import WorkingHours
 from bot.utils.time_format import to_12h
+
+
+def normalize_closed_date_reason(reason: str | None) -> str | None:
+    if reason is None:
+        return None
+    cleaned = reason.strip()
+    return cleaned or None
 
 DAY_NAMES_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 DAY_NAMES_AM = ["ሰኞ", "ማክሰኞ", "ረቡዕ", "ሐሙስ", "አርብ", "ቅዳሜ", "እሁድ"]
@@ -24,6 +32,56 @@ async def get_all_schedules() -> list[WorkingHours]:
             select(WorkingHours).order_by(WorkingHours.day_of_week)
         )
         return list(result.scalars().all())
+
+
+async def is_date_closed(selected_date: date) -> bool:
+    async with async_session() as session:
+        result = await session.execute(
+            select(ClosedDate).where(
+                ClosedDate.closed_date == selected_date,
+                ClosedDate.is_active.is_(True),
+            )
+        )
+        return result.scalar_one_or_none() is not None
+
+
+async def get_closed_dates() -> list[ClosedDate]:
+    async with async_session() as session:
+        result = await session.execute(
+            select(ClosedDate).where(ClosedDate.is_active.is_(True)).order_by(ClosedDate.closed_date)
+        )
+        return list(result.scalars().all())
+
+
+async def add_closed_date(target_date: date, reason: str | None = None) -> ClosedDate:
+    normalized_reason = normalize_closed_date_reason(reason)
+
+    async with async_session() as session:
+        existing = await session.execute(
+            select(ClosedDate).where(ClosedDate.closed_date == target_date)
+        )
+        closed = existing.scalar_one_or_none()
+
+        if closed is None:
+            closed = ClosedDate(closed_date=target_date, reason=normalized_reason, is_active=True)
+            session.add(closed)
+        else:
+            closed.reason = normalized_reason
+            closed.is_active = True
+
+        await session.commit()
+        return closed
+
+
+async def remove_closed_date(target_date: date) -> None:
+    async with async_session() as session:
+        result = await session.execute(
+            select(ClosedDate).where(ClosedDate.closed_date == target_date)
+        )
+        closed = result.scalar_one_or_none()
+        if closed is not None:
+            closed.is_active = False
+            await session.commit()
 
 
 async def update_day_schedule(

@@ -11,7 +11,7 @@ from bot.config import settings
 from bot.keyboards.inline import booking_detail_keyboard, my_bookings_keyboard, services_keyboard, main_menu_keyboard
 from bot.services.database import async_session
 from bot.services.settings import get_setting, get_int_setting
-from bot.services.working_hours import get_day_schedule
+from bot.services.working_hours import get_day_schedule, is_date_closed
 from bot.models.user import User
 from bot.models.service import Service
 from bot.models.booking import Booking
@@ -276,6 +276,13 @@ async def select_date(callback: CallbackQuery, state: FSMContext):
             await callback.answer("ያለፈ ቀን መምረጥ አይቻልም።", show_alert=True)
         else:
             await callback.answer("Cannot select past date.", show_alert=True)
+        return
+
+    if await is_date_closed(selected):
+        if lang == LANG_AMHARIC:
+            await callback.answer("በዚህ ቀን ሱቁ ዝግ ነው።", show_alert=True)
+        else:
+            await callback.answer("Shop is closed on this date.", show_alert=True)
         return
 
     day_schedule = await get_day_schedule(selected.weekday())

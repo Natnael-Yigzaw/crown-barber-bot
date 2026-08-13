@@ -23,7 +23,6 @@ async def refresh_cache():
         "TELEBIRR_NUMBER": settings.TELEBIRR_NUMBER,
         "OPENING_TIME": settings.OPENING_TIME,
         "CLOSING_TIME": settings.CLOSING_TIME,
-        "CLOSED_DAYS": settings.CLOSED_DAYS,
         "MAX_BOOKING_DAYS": str(getattr(settings, 'MAX_BOOKING_DAYS', 7)),
         "SLOT_DURATION_MINUTES": str(getattr(settings, 'SLOT_DURATION_MINUTES', 30)),
     }

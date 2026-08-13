@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, date, time as dt_time
+from datetime import datetime, date, timedelta, time as dt_time
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import Command
@@ -11,7 +11,19 @@ from bot.keyboards.inline import admin_back_keyboard, admin_menu_keyboard
 from bot.states.admin import AdminStates
 from bot.services.database import async_session
 from bot.services.settings import get_setting, get_int_setting, set_setting, delete_setting, get_all_settings, refresh_cache
-from bot.services.working_hours import get_day_schedule, get_all_schedules, update_day_schedule, format_time, format_working_hours_display, to_ethiopian_time_str, DAY_NAMES_EN, DAY_NAMES_AM
+from bot.services.working_hours import (
+    get_day_schedule,
+    get_all_schedules,
+    update_day_schedule,
+    format_time,
+    format_working_hours_display,
+    to_ethiopian_time_str,
+    DAY_NAMES_EN,
+    DAY_NAMES_AM,
+    get_closed_dates,
+    add_closed_date,
+    remove_closed_date,
+)
 from bot.models.user import User
 from bot.models.booking import Booking
 from bot.models.payment import Payment
@@ -722,11 +734,198 @@ async def show_schedule(callback: CallbackQuery):
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✏️ Edit Day", callback_data="admin_edit_schedule")],
+        [InlineKeyboardButton(text="📌 Closed Dates", callback_data="admin_closed_dates")],
         [InlineKeyboardButton(text="« Back", callback_data="admin_menu")],
     ])
 
     await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
     await callback.answer()
+
+
+@router.callback_query(F.data == "admin_closed_dates")
+async def show_closed_dates(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Unauthorized", show_alert=True)
+        return
+
+    closed_dates = await get_closed_dates()
+
+    if not closed_dates:
+        text = "No closed dates configured."
+    else:
+        text = "Closed dates\n\n"
+        for item in closed_dates:
+            reason = f" — {item.reason}" if item.reason else ""
+            text += f"• {item.closed_date.isoformat()}{reason}\n"
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="➕ Add Closed Date", callback_data="admin_add_closed_date")],
+        [InlineKeyboardButton(text="« Back", callback_data="admin_schedule")],
+    ])
+
+    if closed_dates:
+        keyboard.inline_keyboard.insert(
+            1,
+            [
+                InlineKeyboardButton(
+                    text="🗑️ Remove a closed date",
+                    callback_data="admin_remove_closed_date",
+                )
+            ],
+        )
+
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "admin_add_closed_date")
+async def start_add_closed_date(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Unauthorized", show_alert=True)
+        return
+
+    today = date.today()
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[])
+
+    for offset in range(14):
+        selected_date = today + timedelta(days=offset)
+        day_label = "Today" if offset == 0 else "Tomorrow" if offset == 1 else selected_date.strftime("%a, %b %d")
+        keyboard.inline_keyboard.append([
+            InlineKeyboardButton(
+                text=day_label,
+                callback_data=f"close_date_{selected_date.isoformat()}"
+            )
+        ])
+
+    keyboard.inline_keyboard.append([
+        InlineKeyboardButton(text="✍️ Custom date", callback_data="admin_custom_closed_date")
+    ])
+    keyboard.inline_keyboard.append([
+        InlineKeyboardButton(text="« Back", callback_data="admin_closed_dates")
+    ])
+
+    await callback.message.edit_text(
+        "Select a date to mark as closed:",
+        reply_markup=keyboard,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "admin_custom_closed_date")
+async def prompt_custom_closed_date(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Unauthorized", show_alert=True)
+        return
+
+    await state.set_state(AdminStates.waiting_for_closed_date)
+    await callback.message.edit_text(
+        "Send the date in YYYY-MM-DD format.\nExamples:\n2026-08-20\n2026-08-20, Public holiday",
+        reply_markup=admin_back_keyboard(),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("close_date_"))
+async def close_date_selected(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Unauthorized", show_alert=True)
+        return
+
+    selected_date = callback.data.replace("close_date_", "", 1)
+    try:
+        target_date = date.fromisoformat(selected_date)
+        await add_closed_date(target_date)
+        await callback.message.edit_text(
+            f"✅ {target_date.isoformat()} marked as closed.",
+            reply_markup=admin_back_keyboard(),
+        )
+    except ValueError:
+        await callback.answer("Invalid date selected.", show_alert=True)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "admin_remove_closed_date")
+async def choose_closed_date_to_remove(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Unauthorized", show_alert=True)
+        return
+
+    closed_dates = await get_closed_dates()
+    if not closed_dates:
+        await callback.answer("No closed dates to remove.", show_alert=True)
+        return
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text=f"{item.closed_date.isoformat()} — remove",
+                callback_data=f"confirm_remove_closed_date_{item.closed_date.isoformat()}"
+            )
+        ]
+        for item in closed_dates
+    ])
+    keyboard.inline_keyboard.append([InlineKeyboardButton(text="« Back", callback_data="admin_closed_dates")])
+
+    await callback.message.edit_text("Select the date you want to reopen:", reply_markup=keyboard)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("remove_closed_date_"))
+async def remove_closed_date_callback(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Unauthorized", show_alert=True)
+        return
+
+    selected_date = callback.data.replace("remove_closed_date_", "", 1)
+    try:
+        closed_date = date.fromisoformat(selected_date)
+        await remove_closed_date(closed_date)
+        await callback.message.edit_text(
+            f"✅ {selected_date} removed from closed dates.",
+            reply_markup=admin_back_keyboard(),
+        )
+    except ValueError:
+        await callback.answer("Invalid date.", show_alert=True)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("confirm_remove_closed_date_"))
+async def confirm_remove_closed_date(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Unauthorized", show_alert=True)
+        return
+
+    selected_date = callback.data.replace("confirm_remove_closed_date_", "", 1)
+    try:
+        closed_date = date.fromisoformat(selected_date)
+        await remove_closed_date(closed_date)
+        await callback.message.edit_text(
+            f"✅ {selected_date} is now open again.",
+            reply_markup=admin_back_keyboard(),
+        )
+    except ValueError:
+        await callback.answer("Invalid date.", show_alert=True)
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_for_closed_date, F.text)
+async def save_closed_date(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    text = message.text.strip()
+    try:
+        if "," in text:
+            date_part, reason = [part.strip() for part in text.split(",", 1)]
+        else:
+            date_part, reason = text, None
+
+        target_date = date.fromisoformat(date_part)
+        await add_closed_date(target_date, reason)
+        await state.clear()
+        await message.answer(f"✅ {target_date.isoformat()} marked as closed.")
+    except ValueError:
+        await message.answer("Invalid date format. Use YYYY-MM-DD, optionally followed by a comma and a reason.")
 
 
 @router.callback_query(F.data == "admin_edit_schedule")
