@@ -121,3 +121,18 @@ def format_booking_datetime_am(date_obj, time_str: str) -> str:
         f"📅 {date_formatted}\n"
         f"🕐 {eth_time}"
     )
+
+def to_ethiopian_display(western_time_str: str) -> str:
+    """
+    Convert a Western time string to a user-friendly Ethiopian time display.
+
+    This is kept as a public helper for handlers that need a display string.
+
+    Examples:
+        "02:00" -> "8:00 ምሽት"
+        "06:00" -> "12:00 ጠዋት"
+        "07:30" -> "1:30 ጠዋት"
+        "13:00" -> "7:00 ቀን"
+        "18:00" -> "12:00 ምሽት"
+    """
+    return to_ethiopian_time(western_time_str)
