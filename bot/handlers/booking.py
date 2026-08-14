@@ -1,4 +1,4 @@
-from datetime import date, timedelta, datetime
+from datetime import date, timedelta, datetime, time
 from aiogram import Router, F
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -81,6 +81,28 @@ def build_available_slots(
             available.append(slot)
 
     return available
+
+
+def pick_next_available_slot_from_slots(
+    slots: list[str],
+    booked_intervals: list[tuple[datetime.time, int]],
+    service_duration_minutes: int,
+    opening_time: str | None = None,
+    closing_time: str | None = None,
+    start_after: time | None = None,
+) -> str | None:
+    filtered_slots = slots
+    if start_after is not None:
+        filtered_slots = [slot for slot in slots if parse_time(slot) >= start_after]
+
+    available = build_available_slots(
+        filtered_slots,
+        booked_intervals,
+        service_duration_minutes=service_duration_minutes,
+        opening_time=opening_time,
+        closing_time=closing_time,
+    )
+    return available[0] if available else None
 
 
 def filter_same_day_slots(

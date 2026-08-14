@@ -23,13 +23,21 @@ from bot.services.working_hours import (
     get_closed_dates,
     add_closed_date,
     remove_closed_date,
+    is_date_closed,
 )
 from bot.models.user import User
 from bot.models.booking import Booking
 from bot.models.payment import Payment
 from bot.models.service import Service
 from bot.models.rating import Rating
+from bot.handlers.booking import (
+    generate_time_slots,
+    get_booked_intervals,
+    pick_next_available_slot_from_slots,
+)
 from bot.utils.messages import admin_booking_line, admin_payment_review
+from bot.utils.time_format import to_12h_str
+from bot.utils.ethiopian_time import format_ethiopian_date, to_ethiopian_display
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -288,14 +296,33 @@ async def show_today_bookings(callback: CallbackQuery):
     for booking, user, service in bookings:
         text += f"{admin_booking_line(booking, user, service)}\n"
 
-    # Add complete buttons for confirmed bookings
+    # Add action buttons for each booking
     keyboard_buttons = []
+    current_time = datetime.now().time()
+    
     for booking, user, service in bookings:
         if booking.status == 'confirmed':
+            # Only show no-show button for future appointments
+            show_no_show = booking.booking_date > date.today() or booking.booking_time >= current_time
+            
+            row = [InlineKeyboardButton(
+                text=f"✅ Complete: {user.full_name} ({booking.booking_time.strftime('%H:%M')})",
+                callback_data=f"complete_{booking.booking_id}"
+            )]
+            
+            if show_no_show:
+                row.append(InlineKeyboardButton(
+                    text="⚠️ No-show",
+                    callback_data=f"admin_no_show_{booking.booking_id}"
+                ))
+            
+            keyboard_buttons.append(row)
+        else:
+            # For non-confirmed bookings, show view details option
             keyboard_buttons.append([
                 InlineKeyboardButton(
-                    text=f"✅ Complete: {user.full_name} ({booking.booking_time.strftime('%H:%M')})",
-                    callback_data=f"complete_{booking.booking_id}"
+                    text=f"📋 {user.full_name} ({booking.booking_time.strftime('%H:%M')}) - {booking.status}",
+                    callback_data=f"admin_view_booking_{booking.booking_id}"
                 )
             ])
 
@@ -368,6 +395,136 @@ async def complete_booking(callback: CallbackQuery):
 
     # Refresh today's bookings
     await show_today_bookings(callback)
+
+
+@router.callback_query(F.data.startswith("admin_no_show_"))
+async def admin_no_show_booking(callback: CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Unauthorized", show_alert=True)
+        return
+
+    booking_id = int(callback.data.split("_")[-1])
+
+    try:
+        async with async_session() as session:
+            result = await session.execute(
+                select(Booking, User, Service)
+                .join(User, Booking.user_id == User.user_id)
+                .join(Service, Booking.service_id == Service.service_id)
+                .where(Booking.booking_id == booking_id)
+            )
+            row = result.one_or_none()
+
+            if row is None:
+                await callback.answer("Booking not found", show_alert=True)
+                return
+
+            booking, user, service = row
+            if booking.status not in ['pending_payment', 'pending_verification', 'confirmed']:
+                await callback.answer("This booking cannot be rescheduled.", show_alert=True)
+                return
+
+            search_start = booking.booking_date
+            chosen_date = None
+            chosen_time = None
+
+            for i in range(14):
+                candidate_date = search_start + timedelta(days=i)
+                
+                # Skip closed dates
+                if await is_date_closed(candidate_date):
+                    continue
+                
+                if await get_day_schedule(candidate_date.weekday()) is None:
+                    continue
+
+                day_schedule = await get_day_schedule(candidate_date.weekday())
+                if not day_schedule or not day_schedule.is_working_day:
+                    continue
+
+                booked_intervals = await get_booked_intervals(candidate_date.isoformat(), exclude_booking_id=booking.booking_id)
+                all_slots = generate_time_slots(
+                    day_schedule.opening_time.strftime("%H:%M"),
+                    day_schedule.closing_time.strftime("%H:%M"),
+                    day_schedule.slot_duration or 60,
+                )
+
+                if day_schedule.lunch_start and day_schedule.lunch_end:
+                    lunch_start_str = day_schedule.lunch_start.strftime("%H:%M")
+                    lunch_end_str = day_schedule.lunch_end.strftime("%H:%M")
+                    all_slots = [slot for slot in all_slots if not (lunch_start_str <= slot < lunch_end_str)]
+
+                start_after = None
+                if candidate_date == booking.booking_date:
+                    booking_end = (datetime.combine(candidate_date, booking.booking_time) + timedelta(minutes=service.duration)).time()
+                    start_after = booking_end
+
+                next_slot = pick_next_available_slot_from_slots(
+                    all_slots,
+                    booked_intervals,
+                    service_duration_minutes=service.duration,
+                    opening_time=day_schedule.opening_time.strftime("%H:%M"),
+                    closing_time=day_schedule.closing_time.strftime("%H:%M"),
+                    start_after=start_after,
+                )
+
+                if next_slot:
+                    chosen_date = candidate_date
+                    chosen_time = next_slot
+                    break
+
+            if chosen_date is None or chosen_time is None:
+                await callback.answer("No open slot available in the next 14 days.", show_alert=True)
+                return
+
+            booking.booking_date = chosen_date
+            booking.booking_time = datetime.strptime(chosen_time, "%H:%M").time()
+            booking.status = 'confirmed'
+            await session.commit()
+
+            # Send customer notification in their language
+            lang = user.language if user else 'en'
+            if lang == 'am':
+                new_date_am = format_ethiopian_date(chosen_date)
+                eth_time = to_ethiopian_display(chosen_time)
+                customer_msg = (
+                    f"⚠️ የተወሰነው ጊዜ ተቀይሯል\n\n"
+                    f"ታርጋሚ ቀጠሮ:\n"
+                    f"📅 {new_date_am}\n"
+                    f"🕐 {to_12h_str(chosen_time)} (ኢትዮጵያ: {eth_time})"
+                )
+            else:
+                customer_msg = (
+                    f"⚠️ Your appointment was rescheduled\n\n"
+                    f"New appointment:\n"
+                    f"📅 {chosen_date.isoformat()}\n"
+                    f"🕐 {to_12h_str(chosen_time)}"
+                )
+
+            try:
+                await callback.bot.send_message(
+                    chat_id=booking.user_id,
+                    text=customer_msg
+                )
+            except Exception as e:
+                logger.error(f"Failed to notify customer {booking.user_id}: {e}")
+
+        await callback.answer("Customer marked as no-show and rescheduled.")
+        
+        # Format admin feedback
+        new_date_display = chosen_date.isoformat()
+        admin_time = to_12h_str(chosen_time)
+        await callback.message.reply(
+            f"✅ Booking #{booking_id} moved to {new_date_display} at {admin_time}"
+        )
+        
+        # Refresh today's bookings view
+        await show_today_bookings(callback)
+
+    except Exception as e:
+        logger.error(f"Error in admin_no_show_booking: {e}")
+        await callback.answer("An error occurred while rescheduling.", show_alert=True)
+
 
 @router.callback_query(F.data == "admin_ratings")
 async def show_ratings(callback: CallbackQuery):
