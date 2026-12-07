@@ -41,6 +41,8 @@ class HealthHandler(BaseHTTPRequestHandler):
         if path == "/shop-map" or path == "/shop-map/":
             body = build_shop_map_page().encode("utf-8")
             self.send_response(200)
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.send_header("Content-type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -48,6 +50,8 @@ class HealthHandler(BaseHTTPRequestHandler):
             return
 
         self.send_response(200)
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Content-Security-Policy', "frame-ancestors 'none'")
         self.send_header('Content-type', 'text/plain')
         self.end_headers()
         self.wfile.write(b'OK')
